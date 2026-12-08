@@ -949,6 +949,7 @@ function exHtml(n, x, i) {
     let g = 0, any = false;
     const gap = prefix => {
       const k = j + ':' + g, a = ans[Math.min(g, ans.length - 1)] || '', raw = st.vals[k] || '';
+      const a1 = String(a).split(/\s+\|\s+/)[0];   // pierwsza forma do pokazania; reszta to akceptowane warianty
       g++; total++;
       const ok = exact ? raw === a : exOk(raw, a, prefix);
       if (ok) good++;
@@ -961,10 +962,10 @@ function exHtml(n, x, i) {
       }
       // jedna litera przed luką to podpowiedź (pokazana w polu), dłuższy początek to temat słowa (zostaje przed polem)
       const hint = prefix.length === 1, stem = hint ? '' : prefix;
-      const shownVal = stem && a.toLowerCase().startsWith(stem.toLowerCase()) ? a.slice(stem.length) : a;
+      const shownVal = stem && a1.toLowerCase().startsWith(stem.toLowerCase()) ? a1.slice(stem.length) : a1;
       const v = st.shown ? shownVal : raw, cls = st.shown ? 'shown' : st.checked && raw ? (ok ? 'ok' : 'no') : '';
       if (type === 'drag') return `<button type="button" class="ex-drop ${v ? 'full' : ''} ${st.sel && !st.shown ? 'pick' : ''} ${cls}" data-act="ex-drop" data-k="${k}" aria-label="Luka ${g}${v ? ': ' + esc(v) : ', pusta'}">${v ? esc(v) : '&nbsp;'}</button>`;
-      return `<span class="ex-gap">${esc(stem)}<input class="ex-in ${cls}" data-k="${k}" value="${esc(v)}" style="width:${Math.max(4, a.length + 2)}ch" ${hint ? `placeholder="${esc(prefix)}…" ` : ''}aria-label="Luka ${g}${hint ? ', zaczyna się na ' + esc(prefix) : ''}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" ${st.shown ? 'readonly' : ''}></span>`;
+      return `<span class="ex-gap">${esc(stem)}<input class="ex-in ${cls}" data-k="${k}" value="${esc(v)}" style="width:${Math.min(40, Math.max(4, a1.length + 2))}ch;max-width:100%" ${hint ? `placeholder="${esc(prefix)}…" ` : ''}aria-label="Luka ${g}${hint ? ', zaczyna się na ' + esc(prefix) : ''}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" ${st.shown ? 'readonly' : ''}></span>`;
     };
     let html = esc(String(it.q).replace(/\*+/g, '')).replace(/([A-Za-zÀ-ÖØ-öø-žß]*)_{2,}/g, (m, p) => gap(p));
     if (!g) html += ' ' + gap('');
