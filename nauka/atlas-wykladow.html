@@ -2224,7 +2224,12 @@ function scopeLabel(kind, id, what) {
    po 3 innych pytaniach. Rundy po 7 pozycji. Postęp zapisuje się w tej przeglądarce. */
 const LEARN_ROUND = 7, LEARN_GAP = 3;
 const learnKey = id => 'atlas-learn:' + id;
-const learnItems = n => itemsOf(n).filter(c => c.kind !== 'mcq' && c.q && c.a);
+// gdy notatka ma słówka, „Ucz się” ćwiczy tylko je (pytania teoretyczne z fiszek nie dają sensownych błędnych odpowiedzi)
+const learnItems = n => {
+  const all = itemsOf(n).filter(c => c.kind !== 'mcq' && c.q && c.a);
+  const voc = all.filter(c => c.kind === 'vocab');
+  return voc.length >= 4 ? voc : all;
+};
 function learnNorm(s) {
   return String(s || '').toLowerCase().replace(/[’‘`´]/g, "'").replace(/[*_=]/g, '').replace(/\s*\(.*?\)\s*/g, ' ')
     .replace(/[.,!?;:"„”]/g, '').replace(/^(to|a|an|the) /, '').replace(/\s+/g, ' ').trim();
@@ -2253,6 +2258,9 @@ function startLearn(id, fresh) {
   const n = noteById(id);
   const items = n ? learnItems(n) : [];
   if (items.length < 4) { toast('Za mało fiszek do nauki.'); return; }
+  // słówka znają swoją część mowy i rodzajnik – potrzebne do sensownych błędnych odpowiedzi
+  const vm = new Map(arr(n.vocab).filter(v => v && v.w).map(v => ['v:' + hash(v.w), v]));
+  items.forEach(c => { c.v = vm.get(c.key) || null; });
   const lv = fresh ? {} : learnLoad(id);
   // numer rundy liczony z postępu, żeby po powrocie (też na innym urządzeniu) była ta sama runda
   const doneN = items.filter(c => (lv[c.key] || 0) >= 2).length;
@@ -2277,10 +2285,27 @@ function learnPrep(o) {
   if (!c) return;
   const lvl = o.lv[c.key] || 0;
   o.mode = lvl >= 1 && learnTypable(c.a) ? 'type' : 'mc';
-  if (o.mode === 'mc') {
-    const others = shuffle(o.items.filter(x => x.key !== c.key && learnNorm(x.a) !== learnNorm(c.a))).sort((x, y) => Math.abs(String(x.a).length - String(c.a).length) - Math.abs(String(y.a).length - String(c.a).length));
-    o.opts = shuffle([c.a].concat(others.slice(0, 3).map(x => x.a)));
+  if (o.mode === 'mc') o.opts = shuffle([c.a].concat(learnDistractors(o, c)));
+}
+// błędne odpowiedzi mają być mylące, a nie absurdalne: ten sam rodzaj pozycji (słówko / fiszka), ta sama część mowy,
+// podobna długość; przy rzeczownikach z rodzajnikiem pułapka to to samo słowo z innym rodzajnikiem
+function learnDistractors(o, c) {
+  const seen = new Set([learnNorm(c.a)]), out = [];
+  const add = a => { const k = learnNorm(a); if (a && !seen.has(k)) { seen.add(k); out.push(a); } };
+  const v = c.v;
+  if (v && v.art && /^(der|die|das) /.test(c.a)) {
+    ['der', 'die', 'das'].filter(x => x !== v.art).forEach(x => add(c.a.replace(/^(der|die|das) /, x + ' ')));
   }
+  const len = x => Math.abs(String(x.a).length - String(c.a).length);
+  const pool = o.items.filter(x => x.key !== c.key && x.kind === c.kind);
+  const tiers = [
+    pool.filter(x => v && x.v && x.v.pos === v.pos && (!v.art || x.v.art === v.art)),
+    pool.filter(x => v && x.v && x.v.pos === v.pos),
+    pool,
+    o.items.filter(x => x.key !== c.key),
+  ];
+  for (const t of tiers) { for (const x of shuffle(t).sort((a, b) => len(a) - len(b))) { if (out.length >= 3) break; add(x.a); } if (out.length >= 3) break; }
+  return out.slice(0, 3);
 }
 function learnAnswer(o, ok, near, shown) {
   const c = o.cur, k = c.key;
@@ -2307,10 +2332,15 @@ function learnNext(o) {
   o.phase = 'ask'; learnPrep(o); o.anim = 'next'; renderOv();
 }
 // odpowiedź „słowo, l. mn.” albo z wariantami po przecinku: zalicza każdą z form i całość
-const learnAlts = a => [...new Set([a].concat(String(a).split(/\s*[,|;]\s*/)).map(learnNorm).filter(Boolean))];
+// przy niemieckim rzeczowniku trzeba wpisać rodzajnik ze słowem („der Tisch”); sama liczba mnoga nie wystarcza
+const learnAlts = (a, c) => {
+  const parts = String(a).split(/\s*[,|;]\s*/);
+  const ok = c && c.v && c.v.art ? [a, parts[0]] : [a].concat(parts);
+  return [...new Set(ok.map(learnNorm).filter(Boolean))];
+};
 const learnShow = a => [...new Set(String(a).split(/\s*,\s*/))].join(', ');
 function learnSubmitTyped(o, val) {
-  const c = o.cur, alts = learnAlts(c.a), got = learnNorm(val);
+  const c = o.cur, alts = learnAlts(c.a, c), got = learnNorm(val);
   if (!got) return;
   o.typed = val;
   if (alts.includes(got)) return learnAnswer(o, true, false);
